@@ -166,6 +166,21 @@ function initMySQL(mysqlConfig) {
         queueLimit: 0
     });
 
+    // Migración automática: asegurar que la columna material soporte 'Mezcla' (VARCHAR o ENUM ampliado)
+    pool.query("ALTER TABLE movimientos MODIFY COLUMN material VARCHAR(50) NOT NULL", (err) => {
+        if (err) {
+            pool.query("ALTER TABLE movimientos MODIFY COLUMN material ENUM('Ramas', 'Tierra', 'Escombros', 'Mezcla') NOT NULL", (enumErr) => {
+                if (enumErr) {
+                    console.warn('[DB] Nota al actualizar enum material en MySQL:', enumErr.message);
+                } else {
+                    console.log('[DB] Enum material en MySQL actualizado correctamente (incluye Mezcla).');
+                }
+            });
+        } else {
+            console.log('[DB] Columna material en MySQL migrada a VARCHAR(50) (soporta Mezcla sin restricciones).');
+        }
+    });
+
     return {
         type: 'mysql',
         query: (sql, params, callback) => {

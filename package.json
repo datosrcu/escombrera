@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "concurrently \"npm run dev -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client",
+    "clean-data": "node server/clean_data.js",
     "start": "node server/index.js"
   },
   "devDependencies": {
