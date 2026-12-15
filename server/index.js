@@ -159,7 +159,7 @@ app.get('/api/dashboard/hoy', (req, res) => {
     });
 });
 
-// Historial completo
+// Historial completo (vista rápida operativa)
 app.get('/api/movimientos/historial', (req, res) => {
     const db = getDB();
     const query = `
@@ -176,6 +176,28 @@ app.get('/api/movimientos/historial', (req, res) => {
         if (err) {
             console.error('[API] Error historial:', err);
             return res.status(500).json({ error: 'Error al obtener historial', details: err.message });
+        }
+        res.json(results || []);
+    });
+});
+
+// Datos completos para el Tablero de Control (sin límite de registros)
+app.get('/api/tablero/datos', (req, res) => {
+    const db = getDB();
+    const query = `
+        SELECT m.id, m.entidad_id, m.tipo_movimiento, m.material, m.volumen,
+               m.vehiculo_tipo, m.foto_path, m.fecha,
+               COALESCE(e.nombre, 'Sin especificar') as entidad_nombre,
+               COALESCE(c.nombre, 'General') as categoria_nombre
+        FROM movimientos m
+        LEFT JOIN entidades e ON m.entidad_id = e.id
+        LEFT JOIN categorias c ON e.categoria_id = c.id
+        ORDER BY m.fecha DESC
+    `;
+    db.query(query, (err, results) => {
+        if (err) {
+            console.error('[API] Error datos tablero:', err);
+            return res.status(500).json({ error: 'Error al obtener datos del tablero', details: err.message });
         }
         res.json(results || []);
     });
