@@ -3,7 +3,8 @@ import axios from 'axios';
 import { 
   Camera, RefreshCw, Check, Upload, Package, Truck, User, 
   Building2, MapPin, X, Plus, Search, Trash2, Calendar, 
-  Layers, ExternalLink, ShieldCheck, Database, AlertCircle, FileText
+  Layers, ExternalLink, ShieldCheck, Database, AlertCircle, FileText,
+  Lock, LogOut, Eye, EyeOff
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -59,6 +60,15 @@ export default function App() {
   const canvasRef = useRef(null);
   const fileInputRef = useRef(null);
 
+  // Autenticación
+  const [authChecking, setAuthChecking] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [loginUser, setLoginUser] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginError, setLoginError] = useState('');
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
   // Estado general
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [toast, setToast] = useState(null); // { type: 'success'|'error', text: string }
@@ -71,12 +81,84 @@ export default function App() {
     }, 4000);
   };
 
-  // Carga inicial
+  const handleLogout = (reason = '') => {
+    stopCamera();
+    localStorage.removeItem('escombrera_token');
+    delete axios.defaults.headers.common['Authorization'];
+    setIsAuthenticated(false);
+    setHistory([]);
+    setDailyStats([]);
+    setShowHistory(false);
+    setLoginError(typeof reason === 'string' ? reason : '');
+  };
+
+  // Verificar sesión al iniciar + interceptor 401
   useEffect(() => {
-    checkHealth();
-    fetchCategories();
-    fetchStats();
+    const interceptorId = axios.interceptors.response.use(
+      response => response,
+      error => {
+        if (error.response && error.response.status === 401 && !error.config?.url?.includes('/auth/login')) {
+          handleLogout('Tu sesión expiró. Ingresa nuevamente.');
+        }
+        return Promise.reject(error);
+      }
+    );
+
+    const verifySession = async () => {
+      const token = localStorage.getItem('escombrera_token');
+      if (!token) {
+        setAuthChecking(false);
+        return;
+      }
+      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+      try {
+        await axios.get(`${API_URL}/auth/me`);
+        setIsAuthenticated(true);
+        checkHealth();
+        fetchCategories();
+        fetchStats();
+      } catch {
+        handleLogout();
+      } finally {
+        setAuthChecking(false);
+      }
+    };
+
+    verifySession();
+
+    return () => {
+      axios.interceptors.response.eject(interceptorId);
+    };
   }, []);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoginError('');
+    if (!loginUser.trim() || !loginPassword) {
+      setLoginError('Ingresa usuario y contraseña.');
+      return;
+    }
+
+    setIsLoggingIn(true);
+    try {
+      const res = await axios.post(`${API_URL}/auth/login`, {
+        usuario: loginUser.trim(),
+        password: loginPassword
+      });
+      const { token } = res.data;
+      localStorage.setItem('escombrera_token', token);
+      axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+      setIsAuthenticated(true);
+      setLoginPassword('');
+      checkHealth();
+      fetchCategories();
+      fetchStats();
+    } catch (err) {
+      setLoginError(err.response?.data?.error || 'Credenciales incorrectas.');
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
 
   const checkHealth = async () => {
     try {
@@ -91,6 +173,7 @@ export default function App() {
 
   // Cada vez que cambia el tipo de actor o las categorías, recargar las entidades correspondientes
   useEffect(() => {
+    if (!isAuthenticated) return;
     const cat = categories.find(c => c.nombre.toLowerCase() === actorType.toLowerCase()) || 
                 categories.find(c => c.nombre === actorType);
     
@@ -109,7 +192,7 @@ export default function App() {
       setVehiculo('Camioneta');
       setVolumen(1);
     }
-  }, [actorType, categories]);
+  }, [isAuthenticated, actorType, categories]);
 
   // Si cambia el vehículo, ajustar volumen recomendado si corresponde
   const handleVehicleChange = (nuevoVehiculo) => {
@@ -358,6 +441,97 @@ export default function App() {
   const totalVolumenHoy = dailyStats.reduce((acc, curr) => acc + (parseFloat(curr.total) || 0), 0);
   const totalViajesHoy = dailyStats.reduce((acc, curr) => acc + (parseInt(curr.viajes, 10) || 0), 0);
 
+  if (authChecking) {
+    return (
+      <div className="login-wrapper">
+        <div className="login-card">
+          <div className="brand-icon" style={{ margin: '0 auto 1rem' }}>
+            <Truck size={28} />
+          </div>
+          <p style={{ textAlign: 'center', color: 'var(--text-secondary)' }}>Verificando sesión...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <div className="login-wrapper">
+        <motion.div
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.25 }}
+          className="login-card"
+        >
+          <div className="login-header">
+            <div className="brand-icon">
+              <Truck size={28} />
+            </div>
+            <h1 className="brand-title">Gestión de Escombrera</h1>
+            <p className="login-subtitle">Acceso restringido para personal autorizado</p>
+          </div>
+
+          <form className="login-form" onSubmit={handleLogin}>
+            <div className="login-field">
+              <label htmlFor="login-user">Usuario</label>
+              <div className="login-input-wrap">
+                <User size={18} className="login-input-icon" />
+                <input
+                  id="login-user"
+                  type="text"
+                  value={loginUser}
+                  onChange={(e) => setLoginUser(e.target.value)}
+                  placeholder="Ingresa tu usuario"
+                  autoComplete="username"
+                  autoFocus
+                />
+              </div>
+            </div>
+
+            <div className="login-field">
+              <label htmlFor="login-pass">Contraseña</label>
+              <div className="login-input-wrap">
+                <Lock size={18} className="login-input-icon" />
+                <input
+                  id="login-pass"
+                  type={showPassword ? 'text' : 'password'}
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  placeholder="Ingresa tu contraseña"
+                  autoComplete="current-password"
+                />
+                <button
+                  type="button"
+                  className="login-eye-btn"
+                  onClick={() => setShowPassword(prev => !prev)}
+                  aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+            </div>
+
+            {loginError && (
+              <div className="login-error" role="alert">
+                <AlertCircle size={16} />
+                <span>{loginError}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="btn btn-primary login-submit"
+              disabled={isLoggingIn}
+            >
+              <ShieldCheck size={18} />
+              {isLoggingIn ? 'Ingresando...' : 'Ingresar al sistema'}
+            </button>
+          </form>
+        </motion.div>
+      </div>
+    );
+  }
+
   return (
     <div className="app-wrapper">
       <div className="app-container">
@@ -409,6 +583,16 @@ export default function App() {
                 Egreso
               </button>
             </div>
+
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => handleLogout()}
+              title="Cerrar sesión"
+            >
+              <LogOut size={17} />
+              Salir
+            </button>
           </div>
         </header>
 

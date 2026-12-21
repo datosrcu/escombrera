@@ -3,12 +3,60 @@ const cors = require('cors');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
 require('dotenv').config();
 
 const { getDB } = require('./db');
 
 const app = express();
 const port = process.env.PORT || 3000;
+
+const AUTH_USER = process.env.AUTH_USER || 'escombrera';
+const AUTH_PASS = process.env.AUTH_PASS || 'escombrera2026';
+const AUTH_SECRET = process.env.AUTH_SECRET || 'escombrera-municipal-rio-cuarto-2026-clave-interna';
+const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas
+
+function safeCompare(a, b) {
+    const hashA = crypto.createHash('sha256').update(String(a || '')).digest();
+    const hashB = crypto.createHash('sha256').update(String(b || '')).digest();
+    return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function createAuthToken(usuario) {
+    const payload = Buffer.from(JSON.stringify({
+        sub: usuario,
+        exp: Date.now() + TOKEN_TTL_MS
+    })).toString('base64url');
+    const sig = crypto.createHmac('sha256', AUTH_SECRET).update(payload).digest('base64url');
+    return `${payload}.${sig}`;
+}
+
+function verifyAuthToken(token) {
+    if (!token || typeof token !== 'string') return null;
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [payload, sig] = parts;
+    const expectedSig = crypto.createHmac('sha256', AUTH_SECRET).update(payload).digest('base64url');
+    if (!safeCompare(sig, expectedSig)) return null;
+    try {
+        const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+        if (!data || !data.exp || Date.now() > data.exp) return null;
+        return data;
+    } catch {
+        return null;
+    }
+}
+
+function requireAuth(req, res, next) {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const decoded = verifyAuthToken(token);
+    if (!decoded) {
+        return res.status(401).json({ error: 'Sesión no válida o expirada. Inicia sesión nuevamente.' });
+    }
+    req.user = { usuario: decoded.sub };
+    next();
+}
 
 // Carpeta de fotos subidas
 const uploadsDir = path.resolve(__dirname, 'uploads');
@@ -53,8 +101,27 @@ app.get('/api/status', (req, res) => {
     });
 });
 
+// Autenticación
+app.post('/api/auth/login', (req, res) => {
+    const { usuario, password } = req.body || {};
+    if (!usuario || !password) {
+        return res.status(400).json({ error: 'Debes ingresar usuario y contraseña' });
+    }
+    const validUser = safeCompare(String(usuario).trim(), AUTH_USER);
+    const validPass = safeCompare(String(password), AUTH_PASS);
+    if (!validUser || !validPass) {
+        return res.status(401).json({ error: 'Usuario o contraseña incorrectos' });
+    }
+    const token = createAuthToken(AUTH_USER);
+    res.json({ token, user: { usuario: AUTH_USER } });
+});
+
+app.get('/api/auth/me', requireAuth, (req, res) => {
+    res.json({ ok: true, user: req.user });
+});
+
 // Obtener categorías
-app.get('/api/categorias', (req, res) => {
+app.get('/api/categorias', requireAuth, (req, res) => {
     const db = getDB();
     db.query('SELECT * FROM categorias ORDER BY id ASC', (err, results) => {
         if (err) {
@@ -66,7 +133,7 @@ app.get('/api/categorias', (req, res) => {
 });
 
 // Obtener entidades por categoría
-app.get('/api/entidades/:categoriaId', (req, res) => {
+app.get('/api/entidades/:categoriaId', requireAuth, (req, res) => {
     const db = getDB();
     const catId = req.params.categoriaId;
     db.query('SELECT * FROM entidades WHERE categoria_id = ? ORDER BY nombre ASC', [catId], (err, results) => {
@@ -79,7 +146,7 @@ app.get('/api/entidades/:categoriaId', (req, res) => {
 });
 
 // Agregar nueva entidad
-app.post('/api/entidades', (req, res) => {
+app.post('/api/entidades', requireAuth, (req, res) => {
     const db = getDB();
     const { categoria_id, nombre } = req.body;
     if (!nombre || !categoria_id) {
@@ -97,7 +164,7 @@ app.post('/api/entidades', (req, res) => {
 });
 
 // Registrar movimiento
-app.post('/api/movimientos', (req, res) => {
+app.post('/api/movimientos', requireAuth, (req, res) => {
     upload.single('foto')(req, res, (err) => {
         if (err) {
             console.error('[API] Error multer:', err);
@@ -130,7 +197,7 @@ app.post('/api/movimientos', (req, res) => {
 });
 
 // Eliminar un movimiento por ID
-app.delete('/api/movimientos/:id', (req, res) => {
+app.delete('/api/movimientos/:id', requireAuth, (req, res) => {
     const db = getDB();
     const id = req.params.id;
     db.query('DELETE FROM movimientos WHERE id = ?', [id], (err, result) => {
@@ -142,7 +209,7 @@ app.delete('/api/movimientos/:id', (req, res) => {
 });
 
 // Dashboard: Resumen del día
-app.get('/api/dashboard/hoy', (req, res) => {
+app.get('/api/dashboard/hoy', requireAuth, (req, res) => {
     const db = getDB();
     const query = `
         SELECT material, SUM(volumen) as total, COUNT(*) as viajes
@@ -160,7 +227,7 @@ app.get('/api/dashboard/hoy', (req, res) => {
 });
 
 // Historial completo (vista rápida operativa)
-app.get('/api/movimientos/historial', (req, res) => {
+app.get('/api/movimientos/historial', requireAuth, (req, res) => {
     const db = getDB();
     const query = `
         SELECT m.*, 
