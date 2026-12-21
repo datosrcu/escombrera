@@ -14,7 +14,7 @@ const port = process.env.PORT || 3000;
 const AUTH_USER = process.env.AUTH_USER || 'escombrera';
 const AUTH_PASS = process.env.AUTH_PASS || 'escombrera2026';
 const AUTH_SECRET = process.env.AUTH_SECRET || 'escombrera-municipal-rio-cuarto-2026-clave-interna';
-const TOKEN_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas
+const TOKEN_TTL_MS = 14 * 60 * 60 * 1000; // 14 horas
 
 function safeCompare(a, b) {
     const hashA = crypto.createHash('sha256').update(String(a || '')).digest();
