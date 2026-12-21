@@ -63,7 +63,8 @@ export default function App() {
   // Autenticación
   const [authChecking, setAuthChecking] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [loginUser, setLoginUser] = useState('');
+  const [loginUser, setLoginUser] = useState(() => localStorage.getItem('escombrera_saved_user') || '');
+  const [rememberUser, setRememberUser] = useState(() => localStorage.getItem('escombrera_remember_user') !== 'false');
   const [loginPassword, setLoginPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
@@ -89,6 +90,7 @@ export default function App() {
     setHistory([]);
     setDailyStats([]);
     setShowHistory(false);
+    setLoginUser(localStorage.getItem('escombrera_saved_user') || '');
     setLoginError(typeof reason === 'string' ? reason : '');
   };
 
@@ -134,18 +136,46 @@ export default function App() {
   const handleLogin = async (e) => {
     e.preventDefault();
     setLoginError('');
-    if (!loginUser.trim() || !loginPassword) {
+    const cleanUser = loginUser.trim();
+    const plainPassword = loginPassword;
+
+    if (!cleanUser || !plainPassword) {
       setLoginError('Ingresa usuario y contraseña.');
       return;
     }
 
+    // Asegurar type="password" al enviar para que el navegador detecte y ofrezca guardar la clave
+    setShowPassword(false);
     setIsLoggingIn(true);
     try {
       const res = await axios.post(`${API_URL}/auth/login`, {
-        usuario: loginUser.trim(),
-        password: loginPassword
+        usuario: cleanUser,
+        password: plainPassword
       });
       const { token } = res.data;
+
+      // Persistir o limpiar usuario recordado en el dispositivo
+      localStorage.setItem('escombrera_remember_user', rememberUser ? 'true' : 'false');
+      if (rememberUser) {
+        localStorage.setItem('escombrera_saved_user', cleanUser);
+      } else {
+        localStorage.removeItem('escombrera_saved_user');
+      }
+
+      // Solicitar al gestor nativo del navegador/dispositivo guardar las credenciales (Chrome/Edge/Android)
+      if (typeof window !== 'undefined' && window.PasswordCredential && navigator.credentials?.store) {
+        try {
+          const cred = new window.PasswordCredential({
+            id: cleanUser,
+            password: plainPassword,
+            name: cleanUser
+          });
+          await navigator.credentials.store(cred);
+        } catch {
+          // Si el navegador no permite Credential Management en este contexto, continúa con el autocompletado HTML estándar
+        }
+      }
+
       localStorage.setItem('escombrera_token', token);
       axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
       setIsAuthenticated(true);
@@ -471,19 +501,23 @@ export default function App() {
             <p className="login-subtitle">Acceso restringido para personal autorizado</p>
           </div>
 
-          <form className="login-form" onSubmit={handleLogin}>
+          <form className="login-form" method="post" action="/api/auth/login" autoComplete="on" onSubmit={handleLogin}>
             <div className="login-field">
               <label htmlFor="login-user">Usuario</label>
               <div className="login-input-wrap">
                 <User size={18} className="login-input-icon" />
                 <input
                   id="login-user"
+                  name="username"
                   type="text"
                   value={loginUser}
                   onChange={(e) => setLoginUser(e.target.value)}
                   placeholder="Ingresa tu usuario"
                   autoComplete="username"
-                  autoFocus
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  autoFocus={!loginUser}
                 />
               </div>
             </div>
@@ -494,11 +528,13 @@ export default function App() {
                 <Lock size={18} className="login-input-icon" />
                 <input
                   id="login-pass"
+                  name="password"
                   type={showPassword ? 'text' : 'password'}
                   value={loginPassword}
                   onChange={(e) => setLoginPassword(e.target.value)}
                   placeholder="Ingresa tu contraseña"
                   autoComplete="current-password"
+                  autoFocus={Boolean(loginUser)}
                 />
                 <button
                   type="button"
@@ -510,6 +546,22 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            <label className="login-remember">
+              <input
+                type="checkbox"
+                checked={rememberUser}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setRememberUser(checked);
+                  localStorage.setItem('escombrera_remember_user', checked ? 'true' : 'false');
+                  if (!checked) {
+                    localStorage.removeItem('escombrera_saved_user');
+                  }
+                }}
+              />
+              <span>Recordar mi usuario en este dispositivo</span>
+            </label>
 
             {loginError && (
               <div className="login-error" role="alert">

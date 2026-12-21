@@ -12,7 +12,7 @@ const app = express();
 const port = process.env.PORT || 3000;
 
 const AUTH_USER = process.env.AUTH_USER || 'escombrera';
-const AUTH_PASS = process.env.AUTH_PASS || 'escombrera2026';
+const AUTH_PASS = process.env.AUTH_PASS || 'escombrera2027';
 const AUTH_SECRET = process.env.AUTH_SECRET || 'escombrera-municipal-rio-cuarto-2026-clave-interna';
 const TOKEN_TTL_MS = 14 * 60 * 60 * 1000; // 14 horas
 
